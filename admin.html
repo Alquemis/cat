@@ -672,6 +672,7 @@
       </div>
       <span id="prod-count" style="font-size:13px;color:#9ca3af;white-space:nowrap;"></span>
       <button class="btn btn-secondary" onclick="loadProducts()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>Recargar</button>
+      <button class="btn btn-secondary" onclick="openProdHistory()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>Historial</button>
       <button class="btn btn-secondary" onclick="exportProductsExcel()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>Exportar a Excel</button>
       <button class="btn btn-primary" onclick="openProductModal()">+ Nuevo producto</button>
     </div>
@@ -2129,6 +2130,36 @@
 </div>
 
 <!-- RULE MODAL -->
+<!-- HISTORIAL DE CAMBIOS DE PRODUCTOS (solo lectura) -->
+<div class="modal-overlay" id="prod-hist-modal" onclick="if(event.target===this)closeProdHistory()">
+  <div class="modal-card" style="max-width:1080px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:4px;">
+      <div class="modal-title" style="margin-bottom:0;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>Historial de cambios de productos</div>
+      <button class="btn btn-secondary btn-sm" onclick="closeProdHistory()">Cerrar</button>
+    </div>
+    <div style="font-size:12.5px;color:#6b7280;margin-bottom:14px;">Se registra solo, desde la base de datos, cada vez que cambia un dato de un producto (sin importar desde dónde). No se puede editar ni borrar.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+      <input type="text" id="ph-search" placeholder="Buscar por código, producto, marca, campo o valor…" oninput="renderProdHistory()"
+        style="flex:1;min-width:220px;padding:9px 12px;border:1.5px solid #e5e7eb;border-radius:9px;font-size:13px;outline:none;">
+      <select id="ph-campo" onchange="renderProdHistory()" style="padding:9px 10px;border:1.5px solid #e5e7eb;border-radius:9px;font-size:13px;background:#fff;">
+        <option value="">Todos los cambios</option>
+        <option value="precio">Precio / IVA</option>
+        <option value="descuento">Descuento</option>
+        <option value="promocion">Promoción</option>
+        <option value="limite">Límite</option>
+        <option value="activo">Activo / inactivo</option>
+        <option value="datos">Nombre, marca, categoría, imagen</option>
+        <option value="altas">Creado / eliminado</option>
+      </select>
+      <label style="font-size:12px;color:#6b7280;display:flex;align-items:center;gap:4px;">Desde <input type="date" id="ph-desde" onchange="renderProdHistory()" style="padding:7px 8px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:12.5px;"></label>
+      <label style="font-size:12px;color:#6b7280;display:flex;align-items:center;gap:4px;">Hasta <input type="date" id="ph-hasta" onchange="renderProdHistory()" style="padding:7px 8px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:12.5px;"></label>
+      <button class="btn btn-secondary btn-sm" onclick="exportProdHistory()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Excel</button>
+    </div>
+    <div id="ph-count" style="font-size:12px;color:#9ca3af;margin-bottom:6px;"></div>
+    <div id="ph-body" style="border:1.5px solid #e5e7eb;border-radius:10px;overflow:auto;max-height:58vh;"></div>
+  </div>
+</div>
+
 <!-- Detalle de productos de una regla (lista + exportar a Excel) -->
 <div class="modal-overlay" id="rule-prods-modal" onclick="if(event.target===this)closeRuleProds()">
   <div class="modal-card" style="max-width:760px;">
@@ -7112,6 +7143,139 @@ if (window.visualViewport) {
 initAuth();
 
 // ── EXPORTAR PRODUCTOS A EXCEL ────────────────────────────
+// ── HISTORIAL DE CAMBIOS DE PRODUCTOS ─────────────────────────
+// Lee productos_historial, que llena un trigger en la base de datos cada vez
+// que cambia un campo de un producto (admin, su, reglas de promoción, cambios
+// directos en Supabase…). La tabla es de solo lectura para la app.
+let _prodHist = [];
+const _PH_LABEL = {
+  precio:'Precio base (sin IVA)', iva:'IVA %', nombre:'Nombre', nombre_catalogo:'Nombre en catálogo',
+  marca:'Marca', spc:'SPC', categoria:'Categoría', subcategoria:'Subcategoría', activo:'Activo', imagen:'Imagen',
+  descuento:'Descuento activo', porcentaje_descuento:'Descuento %', descuento_inicio:'Inicio del descuento', descuento_fin:'Fin del descuento',
+  promocion:'En promoción', promo_inicio:'Inicio de promoción', promo_fin:'Fin de promoción',
+  limite_por_usuario:'Límite por usuario', limite_inicio:'Inicio del límite', limite_fin:'Fin del límite',
+  codigo:'Código', '(producto creado)':'Producto creado', '(producto eliminado)':'Producto eliminado'
+};
+const _PH_GRUPO = {
+  precio:'precio', iva:'precio',
+  descuento:'descuento', porcentaje_descuento:'descuento', descuento_inicio:'descuento', descuento_fin:'descuento',
+  promocion:'promocion', promo_inicio:'promocion', promo_fin:'promocion',
+  limite_por_usuario:'limite', limite_inicio:'limite', limite_fin:'limite',
+  activo:'activo', '(producto creado)':'altas', '(producto eliminado)':'altas'
+};
+const _phLabel = c => _PH_LABEL[c] || c;
+
+function _phFmt(campo, v) {
+  if (v == null || v === '') return '<span style="color:#9ca3af;">—</span>';
+  if (v === 'true')  return 'Sí';
+  if (v === 'false') return 'No';
+  if (campo === 'precio') return '<span class="col-sign">₡</span>' + Number(v).toLocaleString('es-CR');
+  if (campo === 'iva' || campo === 'porcentaje_descuento') return esc(v) + '%';
+  if (campo === 'imagen') return '<a href="' + esc(v) + '" target="_blank" rel="noopener" style="color:#143c5a;">ver imagen</a>';
+  if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return new Date(v).toLocaleString('es-CR', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' });
+  return esc(v);
+}
+function _phFmtTxt(campo, v) {
+  const div = document.createElement('div'); div.innerHTML = _phFmt(campo, v); return div.textContent;
+}
+
+async function openProdHistory(codigo) {
+  document.getElementById('prod-hist-modal').classList.add('open');
+  document.getElementById('ph-search').value = codigo || '';
+  document.getElementById('ph-body').innerHTML = '<div class="empty-table" style="padding:30px;color:#9ca3af;">Cargando…</div>';
+  if (!allProducts.length) await loadProducts();
+  // Se lee por páginas de 1000 (límite de Supabase por consulta).
+  let all = [], from = 0;
+  while (true) {
+    const { data, error } = await sb.from('productos_historial').select('*')
+      .order('cambiado_at', { ascending: false }).order('id', { ascending: false })
+      .range(from, from + 999);
+    if (error) { document.getElementById('ph-body').innerHTML = '<div class="empty-table" style="color:#dc2626;">Error: ' + esc(error.message) + '</div>'; return; }
+    all = all.concat(data || []);
+    if (!data || data.length < 1000 || all.length >= 20000) break;
+    from += 1000;
+  }
+  _prodHist = all;
+  renderProdHistory();
+}
+function closeProdHistory() { document.getElementById('prod-hist-modal').classList.remove('open'); }
+
+function _phFiltrados() {
+  const q = (document.getElementById('ph-search').value || '').trim().toLowerCase();
+  const grupo = document.getElementById('ph-campo').value;
+  const desde = document.getElementById('ph-desde').value;
+  const hasta = document.getElementById('ph-hasta').value;
+  const prodMap = {};
+  allProducts.forEach(p => { prodMap[p.codigo] = p; });
+  return _prodHist.filter(h => {
+    if (grupo) {
+      const g = _PH_GRUPO[h.campo] || 'datos';
+      if (g !== grupo) return false;
+    }
+    const dia = new Date(h.cambiado_at).toLocaleDateString('en-CA');   // AAAA-MM-DD en hora local
+    if (desde && dia < desde) return false;
+    if (hasta && dia > hasta) return false;
+    if (!q) return true;
+    const p = prodMap[h.codigo] || {};
+    const hay = [h.codigo, p.nombre, p.nombre_catalogo, p.marca, p.categoria, p.subcategoria,
+                 _phLabel(h.campo), h.valor_anterior, h.valor_nuevo].join(' ').toLowerCase();
+    return hay.includes(q);
+  }).map(h => ({ ...h, _p: prodMap[h.codigo] || null }));
+}
+
+function renderProdHistory() {
+  const list = _phFiltrados();
+  document.getElementById('ph-count').textContent = list.length + ' cambio' + (list.length === 1 ? '' : 's') +
+    (list.length !== _prodHist.length ? ' de ' + _prodHist.length : '');
+  const body = document.getElementById('ph-body');
+  if (!_prodHist.length) { body.innerHTML = '<div class="empty-table" style="padding:30px;color:#9ca3af;">Todavía no hay cambios registrados. Aparecerán aquí desde ahora.</div>'; return; }
+  if (!list.length) { body.innerHTML = '<div class="empty-table" style="padding:30px;color:#9ca3af;">Sin resultados.</div>'; return; }
+  const rows = list.slice(0, 1500).map(h => {
+    const p = h._p;
+    const fecha = new Date(h.cambiado_at).toLocaleString('es-CR', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' });
+    const prodTxt = p ? esc(p.nombre_catalogo || p.nombre || '') + (p.marca ? '<div style="font-size:11px;color:#9ca3af;">' + esc(p.marca) + '</div>' : '') : '<span style="color:#9ca3af;">(ya no existe)</span>';
+    // Precio: flecha y % de variación, con el precio con IVA de referencia
+    let extra = '';
+    if (h.campo === 'precio' && h.valor_anterior && h.valor_nuevo) {
+      const a = Number(h.valor_anterior), n = Number(h.valor_nuevo);
+      if (a > 0) {
+        const pct = ((n - a) / a * 100);
+        const sube = n > a;
+        extra = ' <span style="font-size:11px;font-weight:700;color:' + (sube ? '#dc2626' : '#16a34a') + ';">' + (sube ? '▲ +' : '▼ ') + pct.toFixed(1) + '%</span>';
+      }
+      const ivaR = p && p.iva != null ? p.iva : 13;
+      extra += '<div style="font-size:11px;color:#9ca3af;">c/IVA: ₡' + Math.round(a * (1 + ivaR/100)).toLocaleString('es-CR') + ' → ₡' + Math.round(n * (1 + ivaR/100)).toLocaleString('es-CR') + '</div>';
+    }
+    const opColor = h.operacion === 'INSERT' ? '#16a34a' : h.operacion === 'DELETE' ? '#dc2626' : '#143c5a';
+    return '<tr>' +
+      '<td style="white-space:nowrap;font-size:12px;color:#6b7280;">' + fecha + '</td>' +
+      '<td><code style="font-size:12px;">' + esc(h.codigo) + '</code></td>' +
+      '<td>' + prodTxt + '</td>' +
+      '<td style="font-weight:600;color:' + opColor + ';">' + esc(_phLabel(h.campo)) + '</td>' +
+      '<td>' + _phFmt(h.campo, h.valor_anterior) + '</td>' +
+      '<td>' + _phFmt(h.campo, h.valor_nuevo) + extra + '</td>' +
+    '</tr>';
+  }).join('');
+  body.innerHTML = '<table style="width:100%;"><thead><tr><th>Fecha</th><th>Código</th><th>Producto</th><th>Cambio</th><th>Antes</th><th>Después</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    (list.length > 1500 ? '<div style="padding:10px;font-size:12px;color:#9ca3af;text-align:center;">Mostrando los 1500 más recientes. Usa el buscador o las fechas para acotar.</div>' : '');
+}
+
+function exportProdHistory() {
+  const list = _phFiltrados();
+  if (!list.length) { showToast('No hay cambios para exportar.', 'warn'); return; }
+  const aoa = [['Fecha', 'Código', 'Producto', 'Marca', 'Cambio', 'Antes', 'Después']];
+  list.forEach(h => aoa.push([
+    new Date(h.cambiado_at).toLocaleString('es-CR'),
+    h.codigo, h._p ? (h._p.nombre_catalogo || h._p.nombre || '') : '(ya no existe)', h._p ? (h._p.marca || '') : '',
+    _phLabel(h.campo), _phFmtTxt(h.campo, h.valor_anterior), _phFmtTxt(h.campo, h.valor_nuevo)
+  ]));
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{ wch: 18 }, { wch: 11 }, { wch: 40 }, { wch: 14 }, { wch: 22 }, { wch: 18 }, { wch: 18 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Historial');
+  XLSX.writeFile(wb, 'Historial_productos_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+}
+
 function exportProductsExcel() {
   if (!allProducts.length) { showToast('No hay productos para exportar.', false); return; }
 

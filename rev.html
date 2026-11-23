@@ -342,10 +342,11 @@ function showTab(tab) {
   if (tab === 'settings') loadConfig();
 }
 
-// ── PRECIOS EN VIVO ───────────────────────────────────────────
-// Pendientes muestra el precio ACTUAL del catálogo (no la foto congelada de
-// cuando se envió a revisión), para que el revisor vea si ya se corrigió
-// antes de marcarlo con el check. Historial sí conserva el dato original.
+// ── FOTO DE FACTURACIÓN vs. PRECIO ACTUAL ─────────────────────
+// Pendientes muestra la foto que guardó Facturación al enviar la línea
+// (precio, descuento, impuesto y precio final de ese momento). El precio
+// actual del catálogo se calcula aparte solo para comparar: si cambió, se
+// muestra una señal en la fila con la fecha del cambio (según el historial).
 function isScheduleActive(inicio, fin) {
   const now = Date.now();
   if (inicio && now < new Date(inicio).getTime()) return false;
@@ -395,8 +396,39 @@ async function _applyLivePrices(rows) {
       const fin = prod.descuento_fin && new Date(prod.descuento_fin).getTime() < Date.now() ? prod.descuento_fin : null;
       descVencido = { pct: pctGuardado, fin };
     }
-    return { ...r, ...live, _descVencido: descVencido };
+    // La fila conserva SIEMPRE la foto que envió Facturación (precio, descuento,
+    // impuesto, precio final). Los valores actuales del catálogo van aparte en
+    // _live, solo para comparar y para guardarlos como "corregido" al revisar.
+    const cambio = live.precio_final !== (r.precio_final || 0) ||
+                   live.descuento_porcentaje !== (r.descuento_porcentaje || 0) ||
+                   (r.iva_porcentaje != null && live.iva_porcentaje !== r.iva_porcentaje);
+    return { ...r, _live: live, _cambio: cambio, _descVencido: descVencido, _cambioFecha: null };
   });
+}
+
+// Busca en el historial de productos (productos_historial, registrado por un
+// trigger en la BD) el último cambio de precio / IVA / descuento de cada
+// código posterior a la fecha en que Facturación envió la línea, para poder
+// decir CUÁNDO cambió. Si el cambio fue antes de que existiera el historial,
+// no habrá registro y la señal se muestra sin fecha.
+async function _attachCambioFechas(rows) {
+  const conCambio = rows.filter(r => r._cambio);
+  if (!conCambio.length) return rows;
+  const codigos = [...new Set(conCambio.map(r => r.codigo))];
+  const desde = conCambio.reduce((m, r) => (!m || r.fecha < m) ? r.fecha : m, null);
+  const { data, error } = await sb.from('productos_historial')
+    .select('codigo, campo, valor_anterior, valor_nuevo, cambiado_at')
+    .in('codigo', codigos)
+    .in('campo', ['precio', 'iva', 'descuento', 'porcentaje_descuento', 'descuento_inicio', 'descuento_fin'])
+    .gte('cambiado_at', desde)
+    .order('cambiado_at', { ascending: false });
+  if (error || !data) return rows;
+  rows.forEach(r => {
+    if (!r._cambio) return;
+    const ult = data.find(h => h.codigo === r.codigo && h.cambiado_at >= r.fecha);
+    if (ult) r._cambioFecha = ult.cambiado_at;
+  });
+  return rows;
 }
 
 // ── PENDIENTES ────────────────────────────────────────────────
@@ -408,7 +440,7 @@ async function loadPendientes(silent) {
   const { data, error } = await sb.from('lineas_revision')
     .select('*').eq('estado', 'pendiente').order('fecha', { ascending: true });
   if (error) { console.error(error); return; }
-  allPendientes = await _applyLivePrices(data || []);
+  allPendientes = await _attachCambioFechas(await _applyLivePrices(data || []));
   document.getElementById('stat-count').textContent = allPendientes.length;
   const badge = document.getElementById('badge-pendientes');
   badge.textContent = allPendientes.length;
@@ -435,6 +467,19 @@ function _descVencidoNota(l) {
   return '<div style="font-size:11px;color:#b45309;font-weight:600;margin-top:3px;">⚠ ' + txt + '</div>';
 }
 
+// Señal cuando el catálogo ya no coincide con la foto que envió Facturación.
+// (Si la diferencia es solo un descuento vencido, ya lo explica _descVencidoNota.)
+function _cambioNota(l) {
+  if (!l._cambio || !l._live) return '';
+  const ahora = '<span class="col-sign">₡</span>' + (l._live.precio_final || 0).toLocaleString('es-CR');
+  const cuando = l._cambioFecha
+    ? ' el ' + new Date(l._cambioFecha).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : ' desde que se envió a revisión';
+  const desc = l._live.descuento_porcentaje > 0 ? ' con ' + l._live.descuento_porcentaje + '% desc.' : '';
+  return '<div style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ El precio del catálogo cambió' + cuando +
+         ': ahora ' + ahora + desc + '</div>';
+}
+
 function renderPendientes(list) {
   const tbody = document.getElementById('pend-tbody');
   if (list.length === 0) {
@@ -446,7 +491,7 @@ function renderPendientes(list) {
     return '<tr>' +
       '<td>' + fecha + '</td>' +
       '<td><code style="font-size:12px">' + esc(l.codigo||'—') + '</code></td>' +
-      '<td>' + esc(l.nombre||'—') + _descVencidoNota(l) + '</td>' +
+      '<td>' + esc(l.nombre||'—') + (l._descVencido ? _descVencidoNota(l) : _cambioNota(l)) + '</td>' +
       '<td><span class="col-sign">₡</span>' + (l.precio||0).toLocaleString('es-CR') + '</td>' +
       '<td style="white-space:nowrap;">' + (l.descuento > 0 ? '<span class="col-sign">₡</span>' + l.descuento.toLocaleString('es-CR') + (l.descuento_porcentaje > 0 ? ' <span style="color:#9ca3af;">(' + l.descuento_porcentaje + '%)</span>' : '') : '—') + '</td>' +
       '<td style="white-space:nowrap;"><span class="col-sign">₡</span>' + (l.impuesto||0).toLocaleString('es-CR') + (l.iva_porcentaje != null ? ' <span style="color:#9ca3af;">(' + l.iva_porcentaje + '%)</span>' : '') + '</td>' +
@@ -457,19 +502,20 @@ function renderPendientes(list) {
 }
 
 async function resolverLinea(id) {
-  // El objeto en memoria de Pendientes ya trae el precio EN VIVO del catálogo
-  // (ver _applyLivePrices). Se usa ese valor como "la corrección" que se
-  // guarda junto a la foto original (precio/descuento/impuesto/precio_final
-  // que nunca se tocan) para que Historial pueda mostrar antes → corregido.
+  // La fila muestra la foto que envió Facturación; los valores actuales del
+  // catálogo vienen en _live (ver _applyLivePrices). Esos valores actuales se
+  // guardan como "la corrección", junto a la foto original que nunca se toca,
+  // para que Historial pueda mostrar antes → corregido.
   const linea = allPendientes.find(l => l.id === id);
   const updates = { estado: 'revisado', revisado_at: new Date().toISOString() };
-  if (linea) {
-    updates.precio_corregido               = linea.precio;
-    updates.descuento_corregido             = linea.descuento;
-    updates.descuento_porcentaje_corregido  = linea.descuento_porcentaje;
-    updates.impuesto_corregido              = linea.impuesto;
-    updates.iva_porcentaje_corregido        = linea.iva_porcentaje;
-    updates.precio_final_corregido          = linea.precio_final;
+  const cur = linea && (linea._live || linea);
+  if (cur) {
+    updates.precio_corregido               = cur.precio;
+    updates.descuento_corregido             = cur.descuento;
+    updates.descuento_porcentaje_corregido  = cur.descuento_porcentaje;
+    updates.impuesto_corregido              = cur.impuesto;
+    updates.iva_porcentaje_corregido        = cur.iva_porcentaje;
+    updates.precio_final_corregido          = cur.precio_final;
   }
   const { error } = await sb.from('lineas_revision').update(updates).eq('id', id);
   if (error) { showToast('Error: ' + error.message); return; }

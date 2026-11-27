@@ -1,5 +1,5 @@
-// Service Worker — v20261127-285
-const CACHE = 'ventas-20261127-285';
+// Service Worker — v20261127-286
+const CACHE = 'ventas-20261127-286';
 
 const PRECACHE = [
   'index.html', 'su.html', 'admin.html',

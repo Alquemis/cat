@@ -5224,6 +5224,10 @@ async function deleteUser(cedula, nombre, departamento, lugar) {
     '¿Eliminar colaborador?',
     `Se eliminará a "${nombre}" (${cedula}). Perderá el acceso de inmediato, quedará baneado (hay que desbanearlo para que pueda volver a registrarse) y su historial de pedidos se desvinculará: si vuelve a registrarse con la misma cédula, entrará como un usuario nuevo. Los pedidos no se borran, siguen disponibles para reportes.`,
     async () => {
+      // Las listas de deseos de familia tienen una llave foránea hacia usuarios
+      // (family_wishlists_colaborador_cedula_fkey): si el colaborador tiene
+      // alguna, la BD rechaza borrar el usuario. Se borran primero.
+      await sb.from('family_wishlists').delete().eq('colaborador_cedula', cedula);
       const { error } = await sb.from('usuarios').delete().eq('cedula', cedula);
       if (error) { showToast('Error: ' + error.message); return; }
       await _detachUserHistory(cedula);

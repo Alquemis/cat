@@ -190,6 +190,12 @@
     .search-field { flex-basis:100%; order:-1; }
     .table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
     table { min-width:520px; }
+    /* Colaboradores: sin scroll lateral en el celular, para que la papelera
+       quede siempre a la vista (se oculta la columna Departamento). */
+    table.cfg-table { min-width:0; table-layout:auto !important; }
+    table.cfg-table col { width:auto !important; }
+    table.cfg-table th:nth-child(3), table.cfg-table td:nth-child(3) { display:none; }
+    table.cfg-table td:last-child, table.cfg-table th:last-child { width:1%; white-space:nowrap; }
     .modal-overlay { align-items:flex-end; padding:0; }
     .modal-card { border-radius:20px 20px 0 0; max-height:92vh; padding:28px 20px; max-width:100% !important; }
     .form-grid { grid-template-columns:1fr; }
@@ -355,7 +361,7 @@
         <button class="btn btn-secondary" onclick="loadCfgUsers()">↻ Actualizar</button>
       </div>
       <div class="table-wrap">
-        <table style="table-layout:fixed">
+        <table class="cfg-table" style="table-layout:fixed">
           <colgroup><col style="width:40%"><col style="width:22%"><col><col style="width:80px"></colgroup>
           <thead><tr>
             <th>Nombre</th><th>Cédula</th><th>Departamento</th><th style="text-align:center;">Acción</th>
@@ -370,7 +376,7 @@
     <div id="cpage-nuevos" style="display:none">
       <div style="font-size:13px;color:#6b7280;margin-bottom:16px;">Registros recientes pendientes de revisión. Aprueba a los colaboradores válidos o elimina los que no reconozcas.</div>
       <div class="table-wrap">
-        <table style="table-layout:fixed">
+        <table class="cfg-table" style="table-layout:fixed">
           <colgroup><col style="width:40%"><col style="width:22%"><col><col style="width:118px"></colgroup>
           <thead><tr>
             <th>Nombre</th><th>Cédula</th><th>Departamento</th><th style="text-align:center;">Acción</th>
@@ -1091,7 +1097,7 @@ function renderCfgUsers(list) {
     <td>${esc(u.cedula||'—')}</td>
     <td>${esc(u.departamento||'—')}</td>
     <td style="text-align:center">
-      <button class="btn btn-sm btn-danger" onclick="deleteCfgUser('${esc(u.cedula||'')}','${esc(u.nombre||'')}')">🗑</button>
+      <button class="btn btn-sm btn-danger" data-cedula="${esc(u.cedula||'')}" data-nombre="${esc(u.nombre||'')}" onclick="deleteCfgUser(this.dataset.cedula, this.dataset.nombre)">🗑</button>
     </td>
   </tr>`).join('');
 }
@@ -1107,8 +1113,8 @@ function renderCfgNuevos(list) {
     <td>${esc(u.cedula||'—')}</td>
     <td>${esc(u.departamento||'—')}</td>
     <td style="text-align:center;white-space:nowrap;padding-right:14px;">
-      <button class="btn btn-sm btn-success" style="margin-right:4px;" title="Aprobar" onclick="aprobarCfgNuevo('${esc(u.cedula||'')}','${esc(u.nombre||'')}')">✅</button>
-      <button class="btn btn-sm btn-danger" title="Eliminar" onclick="deleteCfgUser('${esc(u.cedula||'')}','${esc(u.nombre||'')}')">🗑</button>
+      <button class="btn btn-sm btn-success" style="margin-right:4px;" title="Aprobar" data-cedula="${esc(u.cedula||'')}" data-nombre="${esc(u.nombre||'')}" onclick="aprobarCfgNuevo(this.dataset.cedula, this.dataset.nombre)">✅</button>
+      <button class="btn btn-sm btn-danger" title="Eliminar" data-cedula="${esc(u.cedula||'')}" data-nombre="${esc(u.nombre||'')}" onclick="deleteCfgUser(this.dataset.cedula, this.dataset.nombre)">🗑</button>
     </td>
   </tr>`).join('');
 }
@@ -1145,6 +1151,10 @@ function deleteCfgUser(cedula, nombre) {
         const { data: u } = await sb.from('usuarios').select('device_id').eq('cedula', cedula).maybeSingle();
         deviceId = (u && u.device_id) || null;
       } catch (e) {}
+      // Las listas de deseos de familia tienen una llave foránea hacia usuarios
+      // (family_wishlists_colaborador_cedula_fkey): si el colaborador tiene
+      // alguna, la BD rechaza borrar el usuario. Se borran primero.
+      await sb.from('family_wishlists').delete().eq('colaborador_cedula', cedula);
       const { error } = await sb.from('usuarios').delete().eq('cedula', cedula);
       if (error) { showToast('Error al eliminar: ' + error.message, 'error'); return; }
       await _detachUserHistory(cedula);
@@ -1155,10 +1165,11 @@ function deleteCfgUser(cedula, nombre) {
       if (lugar !== undefined) row.lugar = lugar || null;
       if (registrado_at !== undefined) row.registrado_at = registrado_at || null;
       if (ultima_actividad_at !== undefined) row.ultima_actividad_at = ultima_actividad_at || null;
-      await sb.from('usuarios_baneados').upsert(row);
+      const { error: banErr } = await sb.from('usuarios_baneados').upsert(row);
+      if (banErr) showToast('Se eliminó, pero no se pudo registrar el baneo: ' + banErr.message, 'error');
       // Banea TODOS los dispositivos que haya usado esta cédula, no solo el último.
       sb.from('dispositivos_colaborador').update({ baneado: true, baneado_at: new Date().toISOString() }).eq('cedula', cedula).then(()=>{}).catch(()=>{});
-      showToast(`${nombre} eliminado.`, 'ok');
+      if (!banErr) showToast(`${nombre} eliminado.`, 'ok');
       allCfgUsers = allCfgUsers.filter(u => u.cedula !== cedula);
       allCfgNuevos = allCfgNuevos.filter(u => u.cedula !== cedula);
       renderCfgUsers(allCfgUsers);

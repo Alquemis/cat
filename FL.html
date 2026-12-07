@@ -1213,6 +1213,19 @@ async function _getMaintenanceState() {
 }
 
 function _showMaintenance(evento) {
+  // Mensaje: con un mantenimiento programado se indica el día de regreso
+  // (fecha de fin del evento, p. ej. "Volvemos el 04 de enero del 2027");
+  // con el interruptor manual, el mensaje genérico.
+  const p = document.querySelector('#maintenance-overlay .maint-container p');
+  if (p) {
+    if (evento && evento.fin) {
+      const fin = new Date(evento.fin);
+      const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+      p.textContent = 'Volvemos el ' + String(fin.getDate()).padStart(2, '0') + ' de ' + MESES[fin.getMonth()] + ' del ' + fin.getFullYear();
+    } else {
+      p.textContent = 'Volvemos pronto. Disculpa el inconveniente.';
+    }
+  }
   const loading = document.getElementById('fl-loading');
   if (loading) loading.style.display = 'none';
   document.getElementById('maintenance-overlay').style.display = 'flex';
@@ -1287,6 +1300,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbo
 })();
 </script>
 <!-- Versión del archivo: referencia para confirmar que el navegador tiene la última versión -->
-<div id="app-version" aria-hidden="true" style="position:fixed;left:6px;bottom:4px;z-index:2147483000;pointer-events:none;font:9px/1 ui-monospace,Menlo,Consolas,monospace;color:rgba(107,114,128,.8);text-shadow:0 0 2px rgba(255,255,255,.85);letter-spacing:.2px;">v20261127-286</div>
+<div id="app-version" aria-hidden="true" style="position:fixed;left:6px;bottom:4px;z-index:2147483000;pointer-events:none;font:9px/1 ui-monospace,Menlo,Consolas,monospace;color:rgba(107,114,128,.8);text-shadow:0 0 2px rgba(255,255,255,.85);letter-spacing:.2px;">v20261207-287</div>
 </body>
 </html>
